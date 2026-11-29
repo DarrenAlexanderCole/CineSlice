@@ -78,6 +78,20 @@ struct WorkspaceView: View {
             model.open()
             // Turning the phone sideways in a project opens the LIGHTBOX; the library stays upright.
             OrientationLock.setBase(.allButUpsideDown)
+            if CameraLaunch.shared.consume() {
+                // After the project has slid in: a cover asked for mid-push never shows.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    record(.video)
+                }
+            }
+        }
+        // The camera was asked for from outside the app while this project is open.
+        .onChange(of: CameraLaunch.shared.isPending) { _, pending in
+            guard pending, CameraLaunch.shared.consume() else { return }
+            model.isBinOpen = false
+            showExport = false
+            record(.video)
         }
         .onDisappear {
             OrientationLock.setBase(.portrait)

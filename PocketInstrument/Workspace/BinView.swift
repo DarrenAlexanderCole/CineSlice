@@ -28,6 +28,8 @@ struct BinView: View {
     @State private var renaming: WorkspaceModel.BinItem?
     @State private var draftName = ""
     @State private var removing: WorkspaceModel.BinItem?
+    /// The picture whose look is open on the levers.
+    @State private var settingLook: SourceAsset?
 
     init(model: WorkspaceModel) {
         self.model = model
@@ -48,6 +50,13 @@ struct BinView: View {
         .preferredColorScheme(.dark)
         .fullScreenCover(isPresented: $showsRecord) {
             RecordView(model: model, mode: .video) { showsRecord = false }
+        }
+        .sheet(item: $settingLook) { source in
+            LookSheet(model: model, source: source, url: model.mediaURL(for: source))
+                // The levers drag up and down; Done closes it.
+                .interactiveDismissDisabled()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .photosPicker(
             isPresented: $showsPhotos, selection: $photoItems, maxSelectionCount: 20,
@@ -199,6 +208,11 @@ struct BinView: View {
             }
             if case .picture(let source) = item {
                 lookMenu(for: source)
+                Button {
+                    settingLook = source
+                } label: {
+                    Label("Look levels…", systemImage: "slider.horizontal.3")
+                }
             }
             Button {
                 draftName = item.name
@@ -230,7 +244,7 @@ struct BinView: View {
                 Menu(group.title) {
                     ForEach(group.looks, id: \.id) { look in
                         Button {
-                            model.setLook(look, forSource: source.id)
+                            model.setLook(source.look?.replacingFirst(with: look) ?? look, forSource: source.id)
                         } label: {
                             if source.look?.id == look.id {
                                 Label(look.name, systemImage: "checkmark")
@@ -242,7 +256,7 @@ struct BinView: View {
                 }
             }
         } label: {
-            Label("Look: \(source.look?.name ?? "Clean")", systemImage: "camera.filters")
+            Label("Look: \(source.look?.title ?? "Clean")", systemImage: "camera.filters")
         }
     }
 
@@ -400,6 +414,85 @@ private struct BinPicture: View {
     }
 }
 
+/// A picture's look on the levers (`LookEditor`), its LUT or its FX, over a frame of it through
+/// the look as it is set. Each choice and each lever let go is one change, undone on its own.
+private struct LookSheet: View {
+    let model: WorkspaceModel
+    let source: SourceAsset
+    let url: URL?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var look: Look?
+    /// The LUT or the FX levers.
+    @State private var part = LookEditor.Part.lut
+    @State private var frame: UIImage?
+    @State private var graded: UIImage?
+
+    init(model: WorkspaceModel, source: SourceAsset, url: URL?) {
+        self.model = model
+        self.source = source
+        self.url = url
+        _look = State(initialValue: source.look)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("LOOK").font(Theme.mono(11, weight: .heavy)).tracking(2).foregroundStyle(Theme.label)
+                Spacer()
+                Button("Done") { dismiss() }.buttonStyle(.instrument(.dark, height: 30))
+            }
+            ZStack {
+                Color.black
+                if let picture = graded ?? frame {
+                    Image(uiImage: picture).resizable().scaledToFit()
+                }
+            }
+            .aspectRatio(source.height > 0 ? CGFloat(source.width) / CGFloat(source.height) : 1, contentMode: .fit)
+            .frame(maxHeight: 280)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .metalBezel(cornerRadius: 10, width: 4)
+            .accessibilityHidden(true)
+            HStack(spacing: 8) {
+                ForEach([LookEditor.Part.lut, .fx], id: \.self) { part in
+                    Button(part == .lut ? "LUT" : "FX") { self.part = part }
+                        .buttonStyle(.instrument(.dark, active: self.part == part, height: 30))
+                        .accessibilityAddTraits(self.part == part ? .isSelected : [])
+                }
+            }
+            LookEditor(part: part, look: look) { next, committed in
+                look = next
+                if committed { model.setLook(next, forSource: source.id) }
+            }
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.88)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(
+                    Theme.aluminum.opacity(0.5), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Theme.obsidian.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .task {
+            guard let url else { return }
+            let time = source.isStill ? CMTime.zero : MediaTime(seconds: min(1, source.duration.seconds / 2)).cmTime
+            frame = await ThumbnailCache.shared.image(url: url, at: time, maxPixel: 720)
+        }
+        .task(id: "\(frame != nil)\(String(describing: look))") {
+            guard let frame else { return }
+            guard let look else {
+                graded = frame
+                return
+            }
+            let out = await Task.detached { LookLibrary.apply(look, to: frame) }.value
+            if !Task.isCancelled { graded = out }
+        }
+    }
+}
+
 extension WorkspaceModel.BinItem {
     /// VIDEO, PHOTO or SOUND.
     var kind: String {
@@ -526,7 +619,7 @@ private struct BinInfoCard: View {
 
     private var rows: [(String, String)] {
         var rows = [("KIND", item.kind), ("FROM", item.isTake ? "TAKE" : "IMPORTED")]
-        if case .picture(let source) = item { rows.append(("LOOK", source.look?.name ?? "CLEAN")) }
+        if case .picture(let source) = item { rows.append(("LOOK", source.look?.title ?? "CLEAN")) }
         switch item {
         case .picture(let source) where source.isStill:
             rows.append(("SIZE", "\(source.width) × \(source.height)"))

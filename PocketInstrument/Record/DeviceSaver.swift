@@ -78,7 +78,9 @@ enum DeviceSaver {
     private static func render(_ url: URL, through look: Look) async throws -> URL {
         let asset = AVURLAsset(url: url)
         let composition = try await AVVideoComposition.videoComposition(with: asset) { request in
-            request.finish(with: LookLibrary.apply(look, to: request.sourceImage), context: nil)
+            request.finish(
+                with: LookLibrary.apply(look, to: request.sourceImage, time: request.compositionTime.seconds),
+                context: nil)
         }
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
             throw SaveError.couldNotRender

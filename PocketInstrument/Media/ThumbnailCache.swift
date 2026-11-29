@@ -43,7 +43,11 @@ struct VideoFrameView: View {
 
     @State private var image: UIImage?
 
-    private var lookKey: String { look.map { "#\($0.id)@\($0.intensity)" } ?? "" }
+    private var lookKey: String {
+        guard let look else { return "" }
+        return "#\(look.id)@\(look.intensity)" + (look.flavor.map { "+\($0.id)@\($0.amount)" } ?? "")
+            + "/\(look.contrast)/\(look.clarity)/\(look.modulation)"
+    }
 
     var body: some View {
         ZStack {

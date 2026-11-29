@@ -74,6 +74,17 @@ targets:
         NSMicrophoneUsageDescription: CineSlice records sound with your videos, and sound on its own, into your project.
         # No encryption beyond what iOS itself provides, so uploads skip the export-compliance question.
         ITSAppUsesNonExemptEncryption: false
+        # cineslice://record opens the camera (CameraLaunch).
+        CFBundleURLTypes:
+          - CFBundleURLName: com.studio4.cineslice
+            CFBundleURLSchemes:
+              - cineslice
+        # Long-press the Home Screen icon: Record opens the camera (CameraLaunch).
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.studio4.cineslice.record
+            UIApplicationShortcutItemTitle: Record
+            UIApplicationShortcutItemSubtitle: Open the camera
+            UIApplicationShortcutItemIconSymbolName: camera.fill
         # Only to show "Open Instagram" after saving, when Instagram is installed.
         LSApplicationQueriesSchemes:
           - instagram

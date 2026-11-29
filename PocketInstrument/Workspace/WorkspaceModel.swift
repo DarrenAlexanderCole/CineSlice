@@ -730,7 +730,10 @@ final class WorkspaceModel {
                 item.videoComposition = try? await AVVideoComposition.videoComposition(
                     with: item.asset,
                     applyingCIFiltersWithHandler: { request in
-                        request.finish(with: LookLibrary.apply(look, to: request.sourceImage), context: nil)
+                        request.finish(
+                            with: LookLibrary.apply(
+                                look, to: request.sourceImage, time: request.compositionTime.seconds),
+                            context: nil)
                     })
             }
             guard let self, !Task.isCancelled, self.mode == .explore, self.selectedClipID == clipID else { return }

@@ -79,7 +79,8 @@ final class LookCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                     for: time, start: &transform, end: &endTransform, timeRange: &transformRange)
 
                 var image = CIImage(cvPixelBuffer: frame)
-                image = LookLibrary.apply(instruction.look(onTrack: layer.trackID, at: time), to: image)
+                image = LookLibrary.apply(
+                    instruction.look(onTrack: layer.trackID, at: time), to: image, time: time.seconds)
                 let placed = Self.coreImageTransform(
                     transform, sourceHeight: image.extent.height, outputHeight: size.height)
                 image = image.transformed(by: placed)

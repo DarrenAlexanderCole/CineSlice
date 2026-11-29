@@ -22,8 +22,8 @@ struct RecordView: View {
     /// Where the picture was last tapped to focus, shown for a moment.
     @State private var focusMark: CGPoint?
     @State private var showsCubeImport = false
-    /// The list of looks is open over the picture.
-    @State private var showsLooks = false
+    /// The LUT panel or the FX panel is open over the picture.
+    @State private var openPanel: LookEditor.Part?
     @AppStorage("record.ringPage") private var ringPage = RingPage.lens
     /// Takes are copied to Photos (or Files, for sound) as well as going into the bin.
     @AppStorage("record.saveToDevice") private var saveToDevice = false
@@ -65,14 +65,14 @@ struct RecordView: View {
             model.beginRecording()
             rig.onTake = { take in Task { await model.addTake(take, saveToDevice: saveToDevice) } }
             rig.onError = { model.alertMessage = $0 }
-            if let look = try? JSONDecoder().decode(Look.self, from: savedLook), LookLibrary.cube(for: look) != nil {
+            if let look = try? JSONDecoder().decode(Look.self, from: savedLook), LookLibrary.isAvailable(look) {
                 rig.setLook(look)
             }
             await rig.start()
         }
         .onDisappear { rig.stop() }
-        .onChange(of: rig.mode) { showsLooks = false }
-        .onChange(of: rig.isRecording) { if rig.isRecording, rig.mode == .video { showsLooks = false } }
+        .onChange(of: rig.mode) { openPanel = nil }
+        .onChange(of: rig.isRecording) { if rig.isRecording, rig.mode == .video { openPanel = nil } }
         .onChange(of: rig.look) { _, look in
             savedLook = look.flatMap { try? JSONEncoder().encode($0) } ?? Data()
         }
@@ -117,8 +117,10 @@ struct RecordView: View {
                     .overlay(alignment: .topLeading) { focusSquare }
                 if rig.flash { Color.white.opacity(0.7).allowsHitTesting(false) }
                 HStack(alignment: .bottom, spacing: 6) {
-                    LookKey(rig: rig, isOpen: showsLooks) {
-                        withAnimation(.easeOut(duration: 0.15)) { showsLooks.toggle() }
+                    ForEach([LookEditor.Part.lut, .fx], id: \.self) { part in
+                        LookKey(rig: rig, part: part, isOpen: openPanel == part) {
+                            withAnimation(.easeOut(duration: 0.15)) { openPanel = openPanel == part ? nil : part }
+                        }
                     }
                     Spacer(minLength: 6)
                     CameraReadout(rig: rig)
@@ -126,13 +128,13 @@ struct RecordView: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                if showsLooks {
-                    // A tap anywhere else closes the list.
+                if let openPanel {
+                    // A tap anywhere else closes the panel.
                     Color.black.opacity(0.001)
-                        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { showsLooks = false } }
-                    LookPanel(rig: rig) { importing in
-                        withAnimation(.easeOut(duration: 0.15)) { showsLooks = false }
-                        if importing { showsCubeImport = true }
+                        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { self.openPanel = nil } }
+                    LookPanel(rig: rig, part: openPanel) {
+                        withAnimation(.easeOut(duration: 0.15)) { self.openPanel = nil }
+                        showsCubeImport = true
                     }
                     .padding(.leading, 10)
                     .padding(.top, 44)
@@ -885,17 +887,24 @@ private struct CameraReadout: View {
     private var kelvin: String { data.kelvin > 0 ? "\(Int((data.kelvin / 100).rounded()) * 100)K" : "AWB" }
 }
 
-/// The look's key in the picture's other corner: a small LUT key like the CAM and RGB keys,
-/// lit while a look is on, that opens the list of looks (`LookPanel`). It's easy to hit for its
-/// size: the touch area reaches past the capsule.
+/// The look's two keys in the picture's other corner, small like the CAM and RGB keys: LUT
+/// (lit while a LUT is on) and FX (lit while contrast, clarity or modulation is set), each opening
+/// its own panel (`LookPanel`). They're easy to hit for their size: the touch area reaches past
+/// the capsule.
 private struct LookKey: View {
     let rig: CameraRig
+    let part: LookEditor.Part
     let isOpen: Bool
     let action: () -> Void
 
+    private var lit: Bool {
+        guard let look = rig.look else { return false }
+        return part == .lut ? !look.isClean : !look.hasNeutralLevers
+    }
+
     var body: some View {
         Button(action: action) {
-            FoldedKey(title: "LUT", lit: rig.look != nil)
+            FoldedKey(title: part == .lut ? "LUT" : "FX", lit: lit)
                 .overlay(Capsule().strokeBorder(isOpen ? Theme.signal.opacity(0.8) : .clear, lineWidth: 1))
                 .padding(10)
                 .contentShape(Rectangle())
@@ -903,59 +912,31 @@ private struct LookKey: View {
         }
         .buttonStyle(.plain)
         .disabled(!rig.canShowLooks || (rig.isRecording && rig.mode == .video))
-        .accessibilityLabel("Look")
-        .accessibilityValue(rig.look?.name ?? "Clean")
-        .accessibilityHint("The look the picture is shot through. It stays on the take, and can be changed in the bin.")
+        .accessibilityLabel(part == .lut ? "Look" : "Effects")
+        .accessibilityValue(part == .lut ? (lit ? rig.look?.title ?? "" : "Clean") : (lit ? "On" : "Off"))
+        .accessibilityHint(
+            part == .lut
+                ? "The LUT the picture is shot through. It stays on the take, and can be changed in the bin."
+                : "Contrast, clarity and modulation. They stay on the take, and can be changed in the bin.")
     }
 }
 
-/// The looks, listed on a smoked panel above the look key: clean, the app's own by kind, the
-/// imported ones, and importing a `.cube`. Choosing one shoots through it and closes the list.
+/// A part of the look on a smoked panel above its key (`LookEditor`): LUT (slots, STR and FLV,
+/// the list and importing a `.cube`) or FX (CON, CLR and MOD). The picture follows every
+/// change; a tap outside closes it.
 private struct LookPanel: View {
     let rig: CameraRig
-    /// Closes the list; true when it closes to import a `.cube`.
-    let onClose: (Bool) -> Void
-
-    @State private var imported = LookLibrary.imported()
+    let part: LookEditor.Part
+    /// Closes the panel to import a `.cube`.
+    let onImport: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                row("CLEAN", selected: rig.look == nil) { choose(nil) }
-                ForEach(groups, id: \.title) { group in
-                    Text(group.title.uppercased())
-                        .font(Theme.mono(7, weight: .heavy))
-                        .tracking(1.5)
-                        .foregroundStyle(Theme.aluminum.opacity(0.6))
-                        .padding(.horizontal, 12)
-                        .padding(.top, 10)
-                        .padding(.bottom, 3)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(group.looks, id: \.id) { look in
-                        row(look.name, selected: rig.look?.id == look.id) { choose(look) }
-                    }
-                }
-                Rectangle().fill(Theme.hairline).frame(height: 1).padding(.vertical, 6)
-                Button {
-                    onClose(true)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "square.and.arrow.down").font(.system(size: 11, weight: .semibold))
-                        Text("IMPORT .CUBE…").font(Theme.mono(10, weight: .bold))
-                        Spacer()
-                    }
-                    .foregroundStyle(Theme.label)
-                    .padding(.horizontal, 12)
-                    .frame(height: 36)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.vertical, 6)
-        }
-        .scrollIndicators(.hidden)
-        .frame(width: 210)
-        .frame(maxHeight: 420)
+        LookEditor(
+            part: part, look: rig.look, onChange: { look, committed in rig.setLook(look, detent: committed) },
+            onImport: onImport
+        )
+        .frame(width: part == .lut ? 220 : nil)
+        .frame(maxHeight: part == .lut ? 460 : nil)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.88)))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(
@@ -963,37 +944,6 @@ private struct LookPanel: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .shadow(color: .black.opacity(0.5), radius: 8, y: 4)
-    }
-
-    private var groups: [(title: String, looks: [Look])] {
-        LookLibrary.builtInGroups + (imported.isEmpty ? [] : [("Imported", imported)])
-    }
-
-    private func choose(_ look: Look?) {
-        rig.setLook(look)
-        onClose(false)
-    }
-
-    private func row(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(selected ? Theme.signal : Theme.aluminum.opacity(0.2))
-                    .frame(width: 6, height: 6)
-                    .shadow(color: selected ? Theme.signal : .clear, radius: 3)
-                Text(name)
-                    .font(Theme.mono(10, weight: .bold))
-                    .foregroundStyle(selected ? Theme.signal : Theme.label)
-                    .lineLimit(1)
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(selected ? Theme.signal.opacity(0.1) : .clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

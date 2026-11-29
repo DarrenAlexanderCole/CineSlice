@@ -28,6 +28,59 @@ final class WorkspaceTourTests: XCTestCase {
         XCTAssertTrue(button("New").isHittable)
     }
 
+    /// The camera link (what the icon's Record quick action and the Open Camera shortcut ask
+    /// for) opens the Record page in the latest project from the library, and again from inside
+    /// the project once it's closed.
+    func testTheCameraLinkOpensRecord() {
+        XCTAssertTrue(button("New").waitForExistence(timeout: 10))
+        // Its save key is there with or without a camera (the Simulator has none).
+        let recordPage = button("Also save to Photos")
+        app.open(URL(string: "cineslice://record")!)
+        XCTAssertTrue(recordPage.waitForExistence(timeout: 10), "the link should open the Record page")
+        shot("Camera link")
+        button("Done").tap()
+        XCTAssertTrue(recordPage.waitForNonExistence(timeout: 5))
+        app.open(URL(string: "cineslice://record")!)
+        XCTAssertTrue(recordPage.waitForExistence(timeout: 10), "the link should open Record inside a project too")
+    }
+
+    /// A clip's look on the levers, from the bin: a LUT, then contrast, clarity and modulation
+    /// pushed up, each one a change the picture shows; double-tap puts one back to rest.
+    func testLookLeversInTheBin() {
+        XCTAssertTrue(button("New").waitForExistence(timeout: 10))
+        button("New").tap()
+        button("Demo clips").tap()
+        let slide = app.descendants(matching: .any).matching(NSPredicate(format: "value ENDSWITH %@", "unused"))
+            .firstMatch
+        XCTAssertTrue(slide.waitForExistence(timeout: 60), "demo clips never arrived")
+        slide.press(forDuration: 1.2)
+        XCTAssertTrue(button("Look levels…").waitForExistence(timeout: 5))
+        button("Look levels…").tap()
+
+        let strength = app.otherElements["Strength"]
+        XCTAssertTrue(strength.waitForExistence(timeout: 5))
+        XCTAssertEqual(strength.value as? String, "Off", "no LUT yet")
+        button("WETZLAR").tap()
+        XCTAssertEqual(strength.value as? String, "100")
+        sleep(1)
+        shot("Look levers, LUT")
+
+        // The effects are on their own page.
+        button("FX").tap()
+        XCTAssertTrue(app.otherElements["Contrast"].waitForExistence(timeout: 5))
+        XCTAssertFalse(strength.exists)
+        for (name, dy) in [("Contrast", -30.0), ("Clarity", -30.0), ("Modulation", -60.0)] {
+            let lever = app.otherElements[name]
+            let centre = lever.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            centre.press(forDuration: 0.05, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: dy)))
+            XCTAssertNotEqual(lever.value as? String, "0", "\(name) should have moved")
+        }
+        sleep(1)
+        shot("Look levers, FX")
+        app.otherElements["Clarity"].doubleTap()
+        XCTAssertEqual(app.otherElements["Clarity"].value as? String, "0", "double-tap goes back to rest")
+    }
+
     /// Mix's music chooser, opened at My Music.
     private func openMyMusic() {
         let choose = button("Choose music")

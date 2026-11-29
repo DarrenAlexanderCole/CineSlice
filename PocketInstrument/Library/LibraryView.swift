@@ -155,6 +155,13 @@ struct LibraryView: View {
             .onChange(of: openProject) { _, value in
                 if value == nil { library.reload() }
             }
+            // The camera was asked for from outside the app: into the latest project (whose
+            // workspace opens the Record page), or a new one when there's none yet.
+            .onChange(of: CameraLaunch.shared.isPending, initial: true) { _, pending in
+                guard pending, openProject == nil else { return }
+                library.reload()
+                openProject = library.projects.first ?? library.create()
+            }
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showsStorage) {

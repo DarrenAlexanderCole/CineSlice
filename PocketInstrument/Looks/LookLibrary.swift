@@ -51,13 +51,16 @@ enum LookLibrary {
     }
 
     /// The LUT for a look, or nil when its file has gone. Built once, then kept.
-    static func cube(for look: Look) -> LookCube? {
-        cache.cube(for: look.id) {
-            if look.id.hasPrefix("builtin:"), let builtIn = BuiltIn(rawValue: String(look.id.dropFirst(8))) {
+    static func cube(for look: Look) -> LookCube? { cube(id: look.id) }
+
+    /// The LUT with this id (a look's, or its flavor's).
+    static func cube(id: String) -> LookCube? {
+        cache.cube(for: id) {
+            if id.hasPrefix("builtin:"), let builtIn = BuiltIn(rawValue: String(id.dropFirst(8))) {
                 return builtIn.cube()
             }
-            if look.id.hasPrefix("cube:") {
-                let file = folder.appendingPathComponent(String(look.id.dropFirst(5)))
+            if id.hasPrefix("cube:") {
+                let file = folder.appendingPathComponent(String(id.dropFirst(5)))
                 guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
                 return try? parseCube(text)
             }
@@ -65,24 +68,167 @@ enum LookLibrary {
         }
     }
 
-    /// `image` through `look`, mixed with the clean picture by its intensity. Unchanged without
-    /// a look, or when its LUT can't be found.
-    static func apply(_ look: Look?, to image: CIImage) -> CIImage {
-        guard let look, look.intensity > 0, let cube = cube(for: look),
-            let filter = CIFilter(name: "CIColorCubeWithColorSpace")
-        else { return image }
+    /// `image` through `look`: its first LUT mixed with its flavor's by the flavor amount, then
+    /// with the clean picture by its intensity; then its contrast, clarity and modulation.
+    /// Unchanged without a look. A LUT whose file has gone is left out, levers and all else stay.
+    /// `time` (seconds) drives modulation's random moves, so the same moment always looks the same.
+    static func apply(_ look: Look?, to image: CIImage, time: Double = 0) -> CIImage {
+        guard let look else { return image }
+        var out = image
+        if look.intensity > 0, let graded = grade(image, id: look.id) {
+            out = graded
+            if let flavor = look.flavor, flavor.amount > 0, let second = grade(image, id: flavor.id) {
+                out = dissolve(out, into: second, by: flavor.amount)
+            }
+            if look.intensity < 1 { out = dissolve(image, into: out, by: look.intensity) }
+        }
+        out = contrast(out, look.contrast)
+        out = clarity(out, look.clarity, extent: image.extent)
+        out = modulate(out, look.modulation, extent: image.extent, time: time)
+        return out.cropped(to: image.extent)
+    }
+
+    /// Whether a look can be drawn: it has a LUT that's still here, or it's only levers.
+    static func isAvailable(_ look: Look) -> Bool { look.isClean || cube(for: look) != nil }
+
+    // MARK: Levers
+
+    /// An S-curve round the middle grey (more) or a flattening towards it (less), on the
+    /// brightness of the gamma-encoded picture, so colour keeps its strength; drawn as a small
+    /// LUT kept for each fiftieth of the lever.
+    private static func contrast(_ image: CIImage, _ amount: Double) -> CIImage {
+        let step = (amount * 50).rounded() / 50
+        guard step != 0, let filter = CIFilter(name: "CIColorCubeWithColorSpace") else { return image }
+        let cube = cache.cube(for: "contrast:\(step)") {
+            let size = 17
+            let a = Float(step)
+            func curve(_ x: Float) -> Float {
+                a > 0 ? x + (x * x * (3 - 2 * x) - x) * a * 0.85 : x + (0.5 - x) * -a * 0.45
+            }
+            var values = [Float]()
+            values.reserveCapacity(size * size * size * 4)
+            for b in 0..<size {
+                for g in 0..<size {
+                    for r in 0..<size {
+                        let n = Float(size - 1)
+                        let c = SIMD3(Float(r) / n, Float(g) / n, Float(b) / n)
+                        let l = 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z
+                        let out = simd_clamp(c + (curve(l) - l), SIMD3(repeating: 0), SIMD3(repeating: 1))
+                        values += [out.x, out.y, out.z, 1]
+                    }
+                }
+            }
+            return LookCube(size: size, data: values.withUnsafeBufferPointer { Data(buffer: $0) })
+        }
+        guard let cube else { return image }
         filter.setValue(image, forKey: kCIInputImageKey)
         filter.setValue(cube.size, forKey: "inputCubeDimension")
         filter.setValue(cube.data, forKey: "inputCubeData")
         filter.setValue(CGColorSpace(name: CGColorSpace.sRGB), forKey: "inputColorSpace")
-        guard let graded = filter.outputImage else { return image }
-        guard look.intensity < 1, let mix = CIFilter(name: "CIDissolveTransition") else {
-            return graded.cropped(to: image.extent)
+        return filter.outputImage ?? image
+    }
+
+    /// More: a wide unsharp mask, which lifts middle-tone detail and texture without sharpening
+    /// fine edges. Less: a soft glow, the picture lightened by a blurred copy of itself, so the
+    /// highlights bleed a little into the shadows, like diffusion on the lens. Sized to the
+    /// picture, so a thumbnail looks like the full frame.
+    private static func clarity(_ image: CIImage, _ amount: Double, extent: CGRect) -> CIImage {
+        guard amount != 0 else { return image }
+        let size = min(extent.width, extent.height)
+        let clamped = image.clampedToExtent()
+        if amount > 0 {
+            return clamped.applyingFilter(
+                "CIUnsharpMask", parameters: [kCIInputRadiusKey: size * 0.015, kCIInputIntensityKey: amount * 0.9]
+            ).cropped(to: extent)
         }
-        mix.setValue(image, forKey: kCIInputImageKey)
-        mix.setValue(graded, forKey: kCIInputTargetImageKey)
-        mix.setValue(look.intensity, forKey: kCIInputTimeKey)
-        return (mix.outputImage ?? graded).cropped(to: image.extent)
+        let blurred = clamped.applyingGaussianBlur(sigma: size * 0.012)
+        let glow = blurred.applyingFilter("CILightenBlendMode", parameters: [kCIInputBackgroundImageKey: clamped])
+        return dissolve(image, into: glow.cropped(to: extent), by: -amount * 0.7)
+    }
+
+    /// A worn, unsteady picture, more of it the higher `amount`: a directional blur whose angle
+    /// and length jump at random, a prism split (red one way, blue the other) in a random
+    /// direction, and now and then a glitch, strips of the picture torn sideways with their colour
+    /// split. The dice are thrown about twelve times a second from `time`, so preview and export
+    /// throw the same ones. Sized to the picture, so a thumbnail looks like the full frame.
+    private static func modulate(_ image: CIImage, _ amount: Double, extent: CGRect, time: Double) -> CIImage {
+        guard amount > 0 else { return image }
+        let size = min(extent.width, extent.height)
+        let beat = UInt64(max(0, (time * 12).rounded(.down)))
+        var dice = Dice(seed: beat)
+        let a = CGFloat(amount)
+
+        // Blur: a fresh angle each beat, its length between half and all of the lever's.
+        let angle = dice.next() * .pi
+        let length = size * 0.025 * a * (0.5 + 0.5 * dice.next())
+        var out = image.clampedToExtent().applyingFilter(
+            "CIMotionBlur", parameters: [kCIInputRadiusKey: length, kCIInputAngleKey: angle]
+        ).cropped(to: extent)
+
+        // Prism: red and blue pushed apart along a random line.
+        let heading = dice.next() * 2 * .pi
+        let push = size * 0.007 * a * (0.4 + 0.6 * dice.next())
+        out = split(out, by: CGVector(dx: cos(heading) * push, dy: sin(heading) * push), extent: extent)
+
+        // Glitch: on some beats only (more often the higher the lever), one to three torn strips.
+        if dice.next() < 0.15 + 0.55 * a {
+            for _ in 0..<(1 + Int(dice.next() * 3)) {
+                let height = extent.height * (0.015 + 0.1 * dice.next())
+                let y = extent.minY + dice.next() * (extent.height - height)
+                let shove = (dice.next() - 0.5) * size * 0.12 * a
+                let band = CGRect(x: extent.minX, y: y, width: extent.width, height: height)
+                let torn = split(out, by: CGVector(dx: size * 0.012 * a, dy: 0), extent: extent)
+                    .transformed(by: CGAffineTransform(translationX: shove, y: 0))
+                    .cropped(to: band)
+                out = torn.composited(over: out)
+            }
+        }
+        return out.cropped(to: extent)
+    }
+
+    /// The picture with red moved by `offset` and blue by the opposite, green staying put.
+    private static func split(_ image: CIImage, by offset: CGVector, extent: CGRect) -> CIImage {
+        let clamped = image.clampedToExtent()
+        func channel(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, by shift: CGVector) -> CIImage {
+            clamped.applyingFilter(
+                "CIColorMatrix",
+                parameters: [
+                    "inputRVector": CIVector(x: r, y: 0, z: 0, w: 0),
+                    "inputGVector": CIVector(x: 0, y: g, z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: b, w: 0),
+                    "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                ]
+            ).transformed(by: CGAffineTransform(translationX: shift.dx, y: shift.dy))
+        }
+        // Each copy keeps one channel and stays opaque (a see-through copy would lose its colour,
+        // as Core Image multiplies colour by alpha); the brightest of the three per channel is
+        // that channel, so together they make the whole picture again.
+        let red = channel(1, 0, 0, by: offset)
+        let green = channel(0, 1, 0, by: .zero)
+        let blue = channel(0, 0, 1, by: CGVector(dx: -offset.dx, dy: -offset.dy))
+        return red.applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: green])
+            .applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: blue])
+            .cropped(to: extent)
+    }
+
+    /// `image` through one LUT.
+    private static func grade(_ image: CIImage, id: String) -> CIImage? {
+        guard let cube = cube(id: id), let filter = CIFilter(name: "CIColorCubeWithColorSpace") else { return nil }
+        filter.setValue(image, forKey: kCIInputImageKey)
+        filter.setValue(cube.size, forKey: "inputCubeDimension")
+        filter.setValue(cube.data, forKey: "inputCubeData")
+        filter.setValue(CGColorSpace(name: CGColorSpace.sRGB), forKey: "inputColorSpace")
+        return filter.outputImage
+    }
+
+    /// `from` towards `to`: 0 is all `from`, 1 all `to`.
+    private static func dissolve(_ from: CIImage, into to: CIImage, by amount: Double) -> CIImage {
+        guard amount < 1 else { return to }
+        guard let mix = CIFilter(name: "CIDissolveTransition") else { return amount < 0.5 ? from : to }
+        mix.setValue(from, forKey: kCIInputImageKey)
+        mix.setValue(to, forKey: kCIInputTargetImageKey)
+        mix.setValue(amount, forKey: kCIInputTimeKey)
+        return mix.outputImage ?? to
     }
 
     /// A still (a thumbnail) through `look`.
@@ -411,4 +557,21 @@ private enum BuiltIn: String, CaseIterable {
     private static func redness(_ c: SIMD3<Float>) -> Float { max(0, c.x - max(c.y, c.z)) }
     private static func greenness(_ c: SIMD3<Float>) -> Float { max(0, c.y - max(c.x, c.z)) }
     private static func blueness(_ c: SIMD3<Float>) -> Float { max(0, c.z - max(c.x, c.y)) }
+}
+
+/// Repeatable dice: the same seed always throws the same numbers (splitmix64).
+private struct Dice {
+    private var state: UInt64
+
+    init(seed: UInt64) { state = seed &* 0x9E37_79B9_7F4A_7C15 &+ 0x2545_F491_4F6C_DD1D }
+
+    /// The next throw, 0 ..< 1.
+    mutating func next() -> CGFloat {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        z ^= z >> 31
+        return CGFloat(z >> 11) / CGFloat(1 << 53)
+    }
 }

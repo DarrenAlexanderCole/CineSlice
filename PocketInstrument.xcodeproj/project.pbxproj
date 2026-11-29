@@ -55,6 +55,7 @@
 		BFB165C710BD0850B9B40822 /* AudioDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 038E3C0A33C5DD257FEF8DEA /* AudioDeck.swift */; };
 		C0228B4F6A3E9F01DCAA4E98 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2133A967A46DCA109FA477EF /* Assets.xcassets */; };
 		C1CEC7D9FF0FF3EA91238929 /* LightboxRollers.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC973418764FD2780772793F /* LightboxRollers.swift */; };
+		C2571AD17C11FA1D3E673415 /* CameraLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15DCAF4BB52202254BBA2F30 /* CameraLaunch.swift */; };
 		C8B11F57AE86FBAE7F682592 /* HelpManual.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD67B4D0218E28E94105F11E /* HelpManual.swift */; };
 		C9390A56870EA3FC61699B82 /* WorkspaceModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CD2F88F2097660E608C9055 /* WorkspaceModel.swift */; };
 		CE7775B19245B4B80D1BAB01 /* VoiceSeparator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 651AE1474F00FFA80A0637CC /* VoiceSeparator.swift */; };
@@ -68,6 +69,7 @@
 		E5CA5674EEECBFD49415E6B7 /* ArrangeDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F6E64CBA156AFCC78BDDA6 /* ArrangeDeck.swift */; };
 		F1A76F881AE1B73670C18AE4 /* HelpTopic.swift in Sources */ = {isa = PBXBuildFile; fileRef = C75D056A78186D7396308549 /* HelpTopic.swift */; };
 		F78ADA3B97060B3A89D95A88 /* ExploreDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98C6CD17F750F7DB91B35974 /* ExploreDeck.swift */; };
+		F95C1F5034136A7A662BC874 /* LookEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D129F977714332D3B31E80E /* LookEditor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -97,6 +99,7 @@
 		0EA6B02B6AFBAA3969D56E58 /* DemoMediaGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMediaGenerator.swift; sourceTree = "<group>"; };
 		14B3D5C32E59E6456E05202C /* Tiger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tiger.swift; sourceTree = "<group>"; };
 		14C7FB958DDC81A57CE3883A /* ExportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportSheet.swift; sourceTree = "<group>"; };
+		15DCAF4BB52202254BBA2F30 /* CameraLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraLaunch.swift; sourceTree = "<group>"; };
 		1633788C8C8E4D8D413088BB /* LightboxMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightboxMonitor.swift; sourceTree = "<group>"; };
 		1DD87945B2DA503EA01F9888 /* CameraRig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRig.swift; sourceTree = "<group>"; };
 		2133A967A46DCA109FA477EF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -122,6 +125,7 @@
 		81BDAA72A69300F1881938E0 /* LookCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookCompositor.swift; sourceTree = "<group>"; };
 		85565F73032DBB539C4505D4 /* LookPipelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookPipelineTests.swift; sourceTree = "<group>"; };
 		89E08EC4889646EA88576B37 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		8D129F977714332D3B31E80E /* LookEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookEditor.swift; sourceTree = "<group>"; };
 		8D2D6B1E8FD79E15B152394E /* MusicPipelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicPipelineTests.swift; sourceTree = "<group>"; };
 		8D3BD010507DB5CBA8581C6A /* WaveformAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformAnalyzer.swift; sourceTree = "<group>"; };
 		8E6B70F463559A3468CDEE1E /* EditCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EditCore; path = Packages/EditCore; sourceTree = SOURCE_ROOT; };
@@ -245,6 +249,7 @@
 		50BE08420DFE5A464C9C0FAA /* App */ = {
 			isa = PBXGroup;
 			children = (
+				15DCAF4BB52202254BBA2F30 /* CameraLaunch.swift */,
 				F8B2D726C06E3A7F82F9C937 /* OrientationLock.swift */,
 				00BC1811B0F9CE64F2BBD505 /* PocketInstrumentApp.swift */,
 			);
@@ -321,6 +326,7 @@
 		D0BB436D595CB42E823A9A83 /* Looks */ = {
 			isa = PBXGroup;
 			children = (
+				8D129F977714332D3B31E80E /* LookEditor.swift */,
 				494265D3282588C0C9548788 /* LookLibrary.swift */,
 			);
 			path = Looks;
@@ -499,6 +505,7 @@
 				BFB165C710BD0850B9B40822 /* AudioDeck.swift in Sources */,
 				90492842DEF21A32DCCE95F8 /* BinView.swift in Sources */,
 				81DEC2326A640F210022BA0C /* CMTime+MediaTime.swift in Sources */,
+				C2571AD17C11FA1D3E673415 /* CameraLaunch.swift in Sources */,
 				02C14395A624A382452B9BF5 /* CameraRig.swift in Sources */,
 				B234F02052D46C663B23BBA8 /* Components.swift in Sources */,
 				4DE251C57513F0C5A47BCA57 /* CompositionBuilder.swift in Sources */,
@@ -521,6 +528,7 @@
 				D19AAB18F30C765B78D050A7 /* LightboxState.swift in Sources */,
 				B1164580EECF2F570841C6F1 /* LightboxView.swift in Sources */,
 				A864D3E97243EA3A5A032444 /* LookCompositor.swift in Sources */,
+				F95C1F5034136A7A662BC874 /* LookEditor.swift in Sources */,
 				B529DE553CCA0A0B250EE47F /* LookLibrary.swift in Sources */,
 				3FA3191E45FE0DE41E971CE6 /* MasterEQPanel.swift in Sources */,
 				43B2FE3EDF62D5F271CF5090 /* MasterEQTap.swift in Sources */,

@@ -346,11 +346,12 @@ final class CameraRig {
     // MARK: Look and readout
 
     /// Shoots through `look` from now on (nil: the clean picture); the live picture shows it.
-    func setLook(_ look: Look?) {
+    /// A lever moving sets it without the `detent`, which marks a choice made.
+    func setLook(_ look: Look?, detent: Bool = true) {
         guard !isRecording || mode == .photo else { return }
         self.look = look
         frameTap.look = look
-        Haptics.detent()
+        if detent { Haptics.detent() }
     }
 
     /// Where the picture through the look is shown, once it's on screen.
@@ -879,8 +880,9 @@ private final class FrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
         guard var pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        if let look, let renderer, let graded = draw(pixels, through: look) {
-            show(graded, at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer), in: renderer)
+        let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        if let look, let renderer, let graded = draw(pixels, through: look, at: time.seconds) {
+            show(graded, at: time, in: renderer)
             pixels = graded
         }
         frame += 1
@@ -891,7 +893,7 @@ private final class FrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         Task { @MainActor [weak rig, reading] in rig?.received(reading) }
     }
 
-    private func draw(_ pixels: CVPixelBuffer, through look: Look) -> CVPixelBuffer? {
+    private func draw(_ pixels: CVPixelBuffer, through look: Look, at time: Double) -> CVPixelBuffer? {
         let size = CGSize(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
         if pool == nil || size != poolSize {
             poolSize = size
@@ -908,7 +910,7 @@ private final class FrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         var made: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
         guard let out = made else { return nil }
-        context.render(LookLibrary.apply(look, to: CIImage(cvPixelBuffer: pixels)), to: out)
+        context.render(LookLibrary.apply(look, to: CIImage(cvPixelBuffer: pixels), time: time), to: out)
         return out
     }
 

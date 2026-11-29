@@ -23,6 +23,13 @@ struct PocketInstrumentApp: App {
                 }
             }
             .tint(Theme.signal)
+            .onOpenURL { url in
+                if CameraLaunch.isCameraURL(url) { CameraLaunch.shared.request() }
+            }
+            // Straight to the camera: no opening shutters in the way.
+            .onChange(of: CameraLaunch.shared.isPending, initial: true) { _, pending in
+                if pending { showsIntro = false }
+            }
         }
     }
 }
