@@ -3,17 +3,21 @@ import EditCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Record page: the camera's live picture behind a metal cap, a backlit counter, the mode
-/// keys (video, photo, sound) and the shutter. Every take, sound too, goes into the bin's TAKES
-/// folder as soon as it stops, to put on the timeline from there. The page stays open for more
-/// takes until Done. Upright, the keys sit under the picture; held sideways,
-/// in a column beside it. Two rings work the camera by hand: across the screen under the
-/// picture upright, stood up on its left held sideways, where the left hand works them like a
-/// lens. Their pages: LENS (zoom, focus), EXPO (shutter, then ISO by hand or exposure
-/// compensation on automatic) and WB (colour temperature, tint), with the frame rate beside
-/// them. In the picture's bottom corners: on the left the look key (shot through, shown live and
-/// kept on every take); on the right the camera's settings and a live RGB histogram of the
-/// picture through the look, each tapping or swiping down out of the way. Sound mode's screen is a small recorder desk (`SoundDesk`).
+/// The Record page: the camera's live picture edge to edge over four fifths of the screen, with
+/// a backlit counter, and under it a brushed metal deck. Across the deck the two lens rings of the
+/// chosen page; under them, near the bottom edge, the shutter, with the modes (video, photo,
+/// sound, as symbols) and a backlit readout of the camera's settings on its left, and on its
+/// right the ring pages (LENS: zoom, focus; EXPO: shutter, then ISO by hand or exposure
+/// compensation on automatic; WB: colour temperature, tint) beside the camera flip and Done.
+/// Video and photo share every key; sound has its own screen, and the camera's keys rest. Every
+/// take, sound too, goes into the bin's TAKES folder as soon as it stops, to put on the timeline
+/// from there. The page stays open for more takes until Done. Held sideways, the deck is a
+/// slim column beside the picture with the rings stood up on its outer edge, under the right
+/// thumb, where it works them like a lens while filming. In
+/// the picture's bottom corners: on the left the look keys (shot through, shown live and kept on
+/// every take); on the right a live RGB histogram of the picture through the look, tapping or
+/// swiping down out of the way. At its top right, the key that also saves takes to Photos (or
+/// Files). Sound mode's screen is a small recorder desk (`SoundDesk`).
 struct RecordView: View {
     var model: WorkspaceModel
     var onDone: () -> Void
@@ -36,29 +40,63 @@ struct RecordView: View {
         _rig = State(initialValue: CameraRig(mode: mode))
     }
 
+    /// How far the picture runs on under the deck's rounded edge.
+    private static let lip: CGFloat = 16
+    /// The two rings across the deck, upright; their width stood up sideways.
+    private static let ringsHeight: CGFloat = 74
+    private static let ringsWidth: CGFloat = 98
+    /// Sideways, the column of keys between the picture and the rings.
+    private static let keyColumn: CGFloat = 72
+    /// The row of keys round the shutter.
+    private static let rowHeight: CGFloat = 64
+
     var body: some View {
         GeometryReader { geo in
-            let wide = geo.size.width > geo.size.height
-            let layout = wide ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
-            layout {
-                if wide, showsRings { rings(vertical: true).frame(width: 92) }
-                VStack(spacing: 10) {
-                    screen
-                        .metalBezel(cornerRadius: 14, width: 5)
-                        .overlay(alignment: .top) { counter.padding(.top, 14) }
-                    // Sound mode's EQ on its own plate under the screen, where the rings sit.
-                    if showsEQ { EQFaceplate(recorder: rig.sound).frame(height: wide ? 130 : 176) }
+            let insets = geo.safeAreaInsets
+            let full = CGSize(
+                width: geo.size.width + insets.leading + insets.trailing,
+                height: geo.size.height + insets.top + insets.bottom)
+            let wide = full.width > full.height
+            // Upright the deck takes the bottom fifth, or what its keys need; sideways a slim column
+            // with the rings on its outer edge, clear of the island.
+            // The shutter row sits close to the bottom edge, just clear of the home indicator.
+            let bottomPad = max(insets.bottom * 0.55, 10)
+            let deck =
+                wide
+                ? 12 + Self.keyColumn + 10 + Self.ringsWidth + max(insets.trailing - 10, 10)
+                : max(full.height * 0.2, 10 + Self.ringsHeight + 8 + Self.rowHeight + bottomPad)
+            // What covers the edges of the picture: the island and the deck's lip.
+            let chrome = EdgeInsets(
+                top: insets.top, leading: wide ? insets.leading : 0, bottom: wide ? insets.bottom : Self.lip,
+                trailing: wide ? Self.lip : 0)
+            ZStack(alignment: wide ? .trailing : .bottom) {
+                VStack(spacing: 0) {
+                    screen(chrome: chrome)
+                        .overlay(alignment: .top) { counter.padding(.top, chrome.top + 8) }
+                    // Sound mode's EQ on its own plate under the screen.
+                    if showsEQ {
+                        EQFaceplate(recorder: rig.sound)
+                            .frame(height: wide ? 130 : 176)
+                            .padding(.horizontal, 10)
+                            .padding(.leading, wide ? insets.leading : 0)
+                            .padding(.trailing, wide ? Self.lip : 0)
+                            .padding(.bottom, wide ? insets.bottom : Self.lip + 8)
+                            .padding(.top, 8)
+                    }
                 }
-                if !wide, showsRings { rings(vertical: false).frame(height: 106) }
-                controls(wide: wide)
-                    .frame(width: wide ? 132 : nil, height: wide ? nil : 230)
+                .frame(
+                    width: wide ? full.width - deck + Self.lip : full.width,
+                    height: wide ? full.height : full.height - deck + Self.lip
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                controls(wide: wide, insets: insets, bottomPad: bottomPad)
+                    .frame(width: wide ? deck : full.width, height: wide ? full.height : deck)
             }
-            .padding(.horizontal, wide ? 12 : 10)
-            .padding(.vertical, 8)
-            .animation(.easeInOut(duration: 0.2), value: showsRings)
+            .frame(width: full.width, height: full.height)
+            .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.2), value: showsEQ)
         }
-        .background(Theme.obsidian.ignoresSafeArea())
+        .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .task {
@@ -90,17 +128,24 @@ struct RecordView: View {
 
     // MARK: Screen
 
+    /// The picture, edge to edge; `chrome` is how much of each edge is covered (the island, the
+    /// deck's lip), which the keys and readouts over it stay clear of.
     @ViewBuilder
-    private var screen: some View {
+    private func screen(chrome: EdgeInsets) -> some View {
         ZStack {
             Color.black
             if rig.mode == .sound {
                 SoundDesk(recorder: rig.sound, isRecording: rig.isRecording, access: rig.micAccess)
+                    .padding(chrome)
+                    .padding(.top, 30)
             } else if rig.cameraAccess == .denied {
                 notice(
-                    "Camera access is off", "Turn it on in Settings to record video and photos here.", settings: true)
+                    "Camera access is off", "Turn it on in Settings to record video and photos here.", settings: true
+                )
+                .padding(chrome)
             } else if !rig.hasCamera {
                 notice("No camera", "This device has no camera to record with. Sound still works.", settings: false)
+                    .padding(chrome)
             } else {
                 CameraPreview(rig: rig)
                     .overlay {
@@ -123,10 +168,10 @@ struct RecordView: View {
                         }
                     }
                     Spacer(minLength: 6)
-                    CameraReadout(rig: rig)
                     ScopeCorner(rig: rig)
                 }
                 .padding(10)
+                .padding(chrome)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 if let openPanel {
                     // A tap anywhere else closes the panel.
@@ -136,9 +181,9 @@ struct RecordView: View {
                         withAnimation(.easeOut(duration: 0.15)) { self.openPanel = nil }
                         showsCubeImport = true
                     }
-                    .padding(.leading, 10)
-                    .padding(.top, 44)
-                    .padding(.bottom, 44)
+                    .padding(.leading, chrome.leading + 10)
+                    .padding(.top, chrome.top + 44)
+                    .padding(.bottom, chrome.bottom + 44)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)))
                 }
@@ -153,11 +198,16 @@ struct RecordView: View {
                     .padding(.vertical, 5)
                     .background(Capsule().fill(Color.black.opacity(0.7)))
                     .padding(.horizontal, 10)
-                    .padding(.top, 46)
+                    .padding(.leading, chrome.leading)
+                    .padding(.top, chrome.top + 40)
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            saveKey
+                .padding(.top, chrome.top + 8)
+                .padding(.trailing, chrome.trailing + 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
     }
 
@@ -171,13 +221,19 @@ struct RecordView: View {
         case lens = "LENS"
         case exposure = "EXPO"
         case balance = "WB"
+
+        var title: String {
+            switch self {
+            case .lens: "Lens"
+            case .exposure: "Exposure"
+            case .balance: "White balance"
+            }
+        }
     }
 
     private func rings(vertical: Bool) -> some View {
         let layout = vertical ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
-        return VStack(spacing: 6) {
-            pageKeys(vertical: vertical)
-            layout {
+        return layout {
                 switch ringPage {
                 case .lens:
                     ringRow(
@@ -233,13 +289,12 @@ struct RecordView: View {
                             hint: "Back to no tint."
                         ) { rig.setWhiteBalance(tint: 0) })
                 }
-            }
         }
     }
 
-    /// The ring pages, and the frame rate while shooting video.
-    private func pageKeys(vertical: Bool) -> some View {
-        let keys = HStack(spacing: 4) {
+    /// The ring pages as a stack of three small keys; the lit one's rings are on the deck.
+    private var pageKeys: some View {
+        VStack(spacing: 3) {
             ForEach(RingPage.allCases, id: \.self) { page in
                 Button {
                     ringPage = page
@@ -247,54 +302,15 @@ struct RecordView: View {
                 } label: {
                     Text(page.rawValue).font(Theme.mono(8, weight: .bold)).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.instrument(.dark, active: ringPage == page, height: 22))
+                .buttonStyle(.instrument(.key, active: ringPage == page && showsRings, height: 19))
+                .accessibilityLabel("\(page.title) rings")
                 .accessibilityAddTraits(ringPage == page ? .isSelected : [])
             }
         }
+        .disabled(!showsRings)
+        .opacity(showsRings ? 1 : 0.4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Camera controls")
-        return Group {
-            if vertical {
-                VStack(spacing: 4) {
-                    keys
-                    if rig.mode == .video { frameRateMenu }
-                }
-            } else {
-                HStack(spacing: 4) {
-                    keys
-                    if rig.mode == .video { frameRateMenu.frame(width: 72) }
-                }
-            }
-        }
-    }
-
-    private var frameRateMenu: some View {
-        Menu {
-            ForEach(rig.frameRates, id: \.self) { rate in
-                Button {
-                    rig.setFrameRate(rate)
-                } label: {
-                    if rate == rig.frameRate {
-                        Label("\(rate) fps", systemImage: "checkmark")
-                    } else {
-                        Text("\(rate) fps")
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 3) {
-                Text("\(rig.frameRate) FPS").font(Theme.mono(8, weight: .bold))
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 6, weight: .bold))
-            }
-            .foregroundStyle(LensRing.engraving)
-            .frame(maxWidth: .infinity, minHeight: 22)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.black.opacity(0.6)))
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
-        }
-        .disabled(rig.isRecording)
-        .accessibilityLabel("Frame rate")
-        .accessibilityValue("\(rig.frameRate) frames a second")
     }
 
     /// A ring's name plate as a key: manual or automatic, or back to zero.
@@ -323,17 +339,7 @@ struct RecordView: View {
                 .minimumScaleFactor(0.7)
         }
         return layout {
-            if let key {
-                Button(action: key.action) { plate.frame(width: 44) }
-                    .buttonStyle(.instrument(.dark, active: key.active, height: 34))
-                    .frame(width: 48)
-                    .disabled(!key.enabled)
-                    .accessibilityLabel(key.label)
-                    .accessibilityValue(key.active ? "On" : "Off")
-                    .accessibilityHint(key.hint)
-            } else {
-                plate.frame(width: 48).accessibilityHidden(true)
-            }
+            if !vertical { plateKey(plate, key: key, vertical: false) }
             ring.overlay {
                 if let note, !ring.enabled {
                     Text(note)
@@ -348,6 +354,23 @@ struct RecordView: View {
                         .allowsHitTesting(false)
                 }
             }
+            // Stood up, the plate sits at the ring's foot, under the thumb.
+            if vertical { plateKey(plate, key: key, vertical: true) }
+        }
+    }
+
+    @ViewBuilder
+    private func plateKey(_ plate: some View, key: PlateKey?, vertical: Bool) -> some View {
+        if let key {
+            Button(action: key.action) { plate.frame(width: vertical ? 34 : 44) }
+                .buttonStyle(.instrument(.dark, active: key.active, height: 34))
+                .frame(width: vertical ? nil : 48)
+                .disabled(!key.enabled)
+                .accessibilityLabel(key.label)
+                .accessibilityValue(key.active ? "On" : "Off")
+                .accessibilityHint(key.hint)
+        } else {
+            plate.frame(width: vertical ? 46 : 48, height: vertical ? 34 : nil).accessibilityHidden(true)
         }
     }
 
@@ -574,43 +597,83 @@ struct RecordView: View {
 
     // MARK: Controls
 
-    private func controls(wide: Bool) -> some View {
-        let stack = wide ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 14))
-        return stack {
-            modeKeys(wide: wide)
-            HStack(spacing: 0) {
-                if !wide { takesKey.frame(maxWidth: .infinity) }
-                ShutterKey(mode: rig.mode, isRecording: rig.isRecording, enabled: canShoot) { rig.shutter() }
-                    .frame(maxWidth: wide ? .infinity : nil)
-                if !wide { flipKey.frame(maxWidth: .infinity) }
-            }
+    /// The deck: a brushed metal module under the picture. The rings across it, and under them
+    /// the shutter, between the modes over the camera readout on its left and the ring pages, flip
+    /// and Done on its right. Sideways it's a slim column beside the picture: the keys in a line
+    /// down its inner side and the rings stood up on its outer edge. Video and photo share every key, so
+    /// moving between them changes only the shutter's colour; in sound the camera's keys rest.
+    private func controls(wide: Bool, insets: EdgeInsets, bottomPad: CGFloat) -> some View {
+        Group {
             if wide {
-                HStack(spacing: 8) {
-                    takesKey
-                    flipKey
+                HStack(spacing: 10) {
+                    VStack(spacing: 8) {
+                        takesKey
+                        flipKey
+                        pageKeys
+                        Spacer(minLength: 0)
+                        shutterKey
+                        Spacer(minLength: 0)
+                        modeKeys
+                        CameraLCD(rig: rig, stacked: true).frame(height: 56)
+                    }
+                    .frame(width: Self.keyColumn)
+                    // The rings on the outer edge, where the right thumb works them while filming.
+                    deckRings(vertical: true).frame(width: Self.ringsWidth)
                 }
+                .padding(.leading, 12)
+                .padding(.trailing, max(insets.trailing - 10, 10))
+                .padding(.vertical, max(insets.bottom, 10))
+            } else {
+                VStack(spacing: 8) {
+                    deckRings(vertical: false).frame(height: Self.ringsHeight)
+                    HStack(spacing: 10) {
+                        VStack(spacing: 6) {
+                            modeKeys
+                            CameraLCD(rig: rig)
+                        }
+                        .frame(maxWidth: .infinity)
+                        shutterKey
+                        rightKeys.frame(maxWidth: .infinity)
+                    }
+                    .frame(height: Self.rowHeight)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, bottomPad)
             }
-            saveKey
-            Spacer(minLength: 0)
+        }
+        .background(DeckPlate(side: wide ? .leading : .top, cornerRadius: Self.lip + 6))
+    }
+
+    /// The chosen page's two rings; they rest, dimmed, while there's no camera to work.
+    private func deckRings(vertical: Bool) -> some View {
+        rings(vertical: vertical)
+            .disabled(!showsRings)
+            .opacity(showsRings ? 1 : 0.35)
+            .animation(.easeInOut(duration: 0.18), value: showsRings)
+    }
+
+    private var shutterKey: some View {
+        ShutterKey(
+            mode: rig.mode, isRecording: rig.isRecording, enabled: canShoot, diameter: Self.rowHeight
+        ) { rig.shutter() }
+    }
+
+    /// The ring pages, and beside them the camera flip over Done.
+    private var rightKeys: some View {
+        HStack(spacing: 6) {
+            pageKeys
+            VStack(spacing: 6) {
+                flipKey
+                takesKey
+            }
         }
     }
 
-    private func modeKeys(wide: Bool) -> some View {
-        let layout = wide ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-        return layout {
-            ForEach(CameraRig.Mode.allCases, id: \.self) { mode in
-                Button {
-                    rig.setMode(mode)
-                } label: {
-                    Text(mode.title).font(Theme.mono(10, weight: .bold)).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.instrument(.key, active: rig.mode == mode, height: 36))
-                .disabled(rig.isRecording && rig.mode != mode)
-                .accessibilityAddTraits(rig.mode == mode ? .isSelected : [])
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Mode")
+    /// The modes as three small symbols on one strip: video, photo, sound.
+    private var modeKeys: some View {
+        ModeStrip(mode: rig.mode, locked: rig.isRecording) { rig.setMode($0) }.frame(height: 24)
     }
 
     /// Done, with how many takes went in this visit.
@@ -618,15 +681,13 @@ struct RecordView: View {
         Button {
             onDone()
         } label: {
-            VStack(spacing: 2) {
-                Text("DONE").font(Theme.mono(10, weight: .bold))
-                Text("\(model.takesThisVisit) TAKE\(model.takesThisVisit == 1 ? "" : "S")")
-                    .font(Theme.mono(7, weight: .bold))
-                    .opacity(0.7)
+            HStack(spacing: 4) {
+                Text("DONE").font(Theme.mono(9, weight: .bold))
+                Text("\(model.takesThisVisit)").font(Theme.mono(8, weight: .bold)).opacity(0.65)
             }
-            .frame(width: 64)
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.instrument(.key, height: 48))
+        .buttonStyle(.instrument(.key, height: 29))
         .disabled(rig.isRecording)
         .accessibilityLabel("Done")
         .accessibilityValue("\(model.takesThisVisit) takes added")
@@ -651,19 +712,24 @@ struct RecordView: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 LED(isOn: saveToDevice)
                 Image(systemName: rig.mode == .sound ? "folder" : "photo.on.rectangle")
-                    .font(.system(size: 11, weight: .semibold))
-                Text(rig.mode == .sound ? "ALSO SAVE TO FILES" : "ALSO SAVE TO PHOTOS")
-                    .font(Theme.mono(9, weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .font(.system(size: 10, weight: .semibold))
+                Text(rig.mode == .sound ? "FILES" : "PHOTOS").font(Theme.mono(9, weight: .bold))
             }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity)
+            .foregroundStyle(Theme.label)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(Color.black.opacity(0.7)))
+            .overlay(
+                Capsule().strokeBorder(saveToDevice ? Theme.signal.opacity(0.7) : Theme.aluminum.opacity(0.5), lineWidth: 1)
+            )
+            .padding(8)
+            .contentShape(Rectangle())
+            .padding(-8)
         }
-        .buttonStyle(.instrument(.dark, active: saveToDevice, height: 30))
+        .buttonStyle(.plain)
         .accessibilityLabel(rig.mode == .sound ? "Also save to Files" : "Also save to Photos")
         .accessibilityValue(saveToDevice ? "On" : "Off")
         .accessibilityHint(
@@ -678,10 +744,10 @@ struct RecordView: View {
             rig.flipCamera()
         } label: {
             Image(systemName: "arrow.triangle.2.circlepath.camera")
-                .font(.system(size: 17, weight: .semibold))
-                .frame(width: 64)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.instrument(.key, height: 48))
+        .buttonStyle(.instrument(.key, height: 29))
         .disabled(!usable || rig.isRecording)
         .opacity(usable ? 1 : 0.3)
         .accessibilityLabel("Switch camera")
@@ -697,15 +763,105 @@ struct RecordView: View {
     }
 }
 
+/// The modes as a selector strip: three symbols in one recessed well, the chosen one on a lit
+/// cap that slides to it. While a take runs the others can't be chosen.
+private struct ModeStrip: View {
+    let mode: CameraRig.Mode
+    let locked: Bool
+    let onSelect: (CameraRig.Mode) -> Void
+
+    @Namespace private var cap
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 0) {
+            ForEach(CameraRig.Mode.allCases, id: \.self) { item in
+                let chosen = item == mode
+                Button {
+                    onSelect(item)
+                } label: {
+                    ZStack {
+                        if chosen {
+                            KeyCap(kind: .dark, isLit: true, compact: true)
+                                .padding(2)
+                                .matchedGeometryEffect(id: "cap", in: cap)
+                        }
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(chosen ? Theme.signal : Theme.secondaryLabel)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // A taller touch than it looks.
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, -8)
+                }
+                .buttonStyle(.plain)
+                .disabled(locked && !chosen)
+                .opacity(locked && !chosen ? 0.4 : 1)
+                .accessibilityLabel(item.title.capitalized)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+        .background(shape.fill(Color.black.opacity(0.6)))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+        .animation(.spring(response: 0.25, dampingFraction: 0.85), value: mode)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Mode")
+    }
+}
+
+/// The deck's body: olive brushed graphite like the workspace chassis, rounded where it meets
+/// the picture (its top upright, its left sideways), with screws in those corners.
+private struct DeckPlate: View {
+    let side: Edge
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        let top = side == .top
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: cornerRadius, bottomLeadingRadius: top ? 0 : cornerRadius,
+            topTrailingRadius: top ? cornerRadius : 0, style: .continuous)
+        shape.fill(
+            LinearGradient(
+                colors: [Color(hex: 0x4B5539), Color(hex: 0x3A4230), Color(hex: 0x20251A)],
+                startPoint: top ? .top : .leading, endPoint: top ? .bottom : .trailing)
+        )
+        .overlay(BrushedMetal(strength: 0.8).clipShape(shape))
+        .overlay(Grain(opacity: 0.5).clipShape(shape))
+        .overlay(alignment: top ? .top : .leading) {
+            let layout = top ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout())
+            layout {
+                Screw(angle: 20)
+                Spacer()
+                Screw(angle: -50)
+            }
+            .padding(7)
+        }
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.22), Color.white.opacity(0.03), .clear],
+                    startPoint: top ? .top : .leading, endPoint: top ? .bottom : .trailing),
+                lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.5), radius: 8, y: top ? -2 : 0)
+        .accessibilityHidden(true)
+    }
+}
+
 /// The shutter: a red record key for video and sound (a square while it runs), a white one for
 /// photos, in a machined ring.
 private struct ShutterKey: View {
     let mode: CameraRig.Mode
     let isRecording: Bool
     let enabled: Bool
+    var diameter: CGFloat = 78
     let action: () -> Void
 
     var body: some View {
+        let key = diameter * 0.74
+        let stop = diameter * 0.36
         Button(action: action) {
             ZStack {
                 Circle()
@@ -714,15 +870,16 @@ private struct ShutterKey: View {
                             colors: [Theme.ivory, Theme.aluminum, Color(hex: 0x8E9084)], startPoint: .top,
                             endPoint: .bottom)
                     )
-                    .frame(width: 78, height: 78)
+                    .frame(width: diameter, height: diameter)
                     .shadow(color: .black.opacity(0.6), radius: 4, y: 3)
-                Circle().fill(Theme.obsidian).frame(width: 68, height: 68)
-                RoundedRectangle(cornerRadius: isRecording ? 6 : 29, style: .continuous)
+                Circle().fill(Theme.obsidian).frame(width: diameter * 0.87, height: diameter * 0.87)
+                RoundedRectangle(cornerRadius: isRecording ? 6 : key / 2, style: .continuous)
                     .fill(mode == .photo ? Theme.ivory : Theme.playhead)
-                    .frame(width: isRecording ? 28 : 58, height: isRecording ? 28 : 58)
+                    .frame(width: isRecording ? stop : key, height: isRecording ? stop : key)
                     .shadow(color: (mode == .photo ? Theme.ivory : Theme.playhead).opacity(0.6), radius: 6)
             }
             .animation(.easeInOut(duration: 0.18), value: isRecording)
+            .animation(.easeInOut(duration: 0.2), value: mode)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -816,61 +973,94 @@ private struct ScopeCorner: View {
     }
 }
 
-/// The camera's settings beside the histogram, on the same smoked panel: f-stop, shutter, ISO
-/// and white balance (in the rings' yellow when set by hand). A tap, or a swipe down, folds it
-/// to a small CAM key; the key brings it back.
-private struct CameraReadout: View {
+/// The camera's settings, live, on a small backlit display in the deck: f-stop, shutter and ISO
+/// over white balance and the frame rate (STILL in photo). Values set by hand burn brighter. In
+/// video, a tap picks the frame rate.
+private struct CameraLCD: View {
     let rig: CameraRig
-    @AppStorage("record.showsCameraData") private var shows = true
+    /// One value a line, for the narrow sideways deck.
+    var stacked = false
+
+    private static let glow = Color(hex: 0xFFB54A)
 
     var body: some View {
-        Group {
-            if shows {
-                panel
-            } else {
-                Button {
-                    Folding(shows: $shows).fold()
-                } label: {
-                    FoldedKey(title: "CAM")
+        if rig.mode == .video {
+            Menu {
+                ForEach(rig.frameRates, id: \.self) { rate in
+                    Button {
+                        rig.setFrameRate(rate)
+                    } label: {
+                        if rate == rig.frameRate {
+                            Label("\(rate) fps", systemImage: "checkmark")
+                        } else {
+                            Text("\(rate) fps")
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Show camera settings")
+            } label: {
+                display
             }
+            .disabled(rig.isRecording)
+            .accessibilityHint("Picks the frame rate.")
+        } else {
+            display
         }
-        .modifier(Folding(shows: $shows))
     }
 
-    private var panel: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
-                GridRow {
-                    value(aperture)
-                    value(shutter, manual: !rig.isAutoExposure)
+    private var display: some View {
+        let live = rig.mode != .sound && rig.hasCamera && rig.cameraAccess == .granted
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        let format = rig.mode == .video ? "\(rig.frameRate)P" : rig.mode == .photo ? "STILL" : "MIC"
+        return Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        value(live ? aperture : "f/–")
+                        value(format)
+                    }
+                    value(live ? shutter : "1/–", manual: live && !rig.isAutoExposure)
+                    value(live ? iso : "ISO –", manual: live && !rig.isAutoExposure)
+                    value(live ? kelvin : "––––K", manual: live && !rig.isAutoWhiteBalance)
                 }
-                GridRow {
-                    value(iso, manual: !rig.isAutoExposure)
-                    value(kelvin, manual: !rig.isAutoWhiteBalance)
+            } else {
+                Grid(alignment: .leading, horizontalSpacing: 7, verticalSpacing: 2) {
+                    GridRow {
+                        value(live ? aperture : "f/–")
+                        value(live ? shutter : "1/–", manual: live && !rig.isAutoExposure)
+                        value(live ? iso : "ISO –", manual: live && !rig.isAutoExposure)
+                    }
+                    GridRow {
+                        value(live ? kelvin : "––––K", manual: live && !rig.isAutoWhiteBalance)
+                        value(format).gridCellColumns(2)
+                    }
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture { Folding(shows: $shows).fold() }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Folds the camera settings away.")
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .padding(.horizontal, 7)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.8)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Theme.aluminum.opacity(0.55), lineWidth: 1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        // The lit panel behind the glass: a faint amber wash, darker at the edges.
+        .background(
+            shape.fill(
+                RadialGradient(
+                    colors: [Self.glow.opacity(0.12), Color.black.opacity(0.92)], center: .center, startRadius: 0,
+                    endRadius: 90))
         )
-        .accessibilityElement(children: .contain)
+        .overlay(shape.strokeBorder(Color.black.opacity(0.8), lineWidth: 1.5))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.1), lineWidth: 1).padding(-1.5))
+        .opacity(live ? 1 : 0.6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Camera settings")
+        .accessibilityValue(live ? "\(aperture), \(shutter), \(iso), \(kelvin)" : "Off")
     }
 
     private func value(_ text: String, manual: Bool = false) -> some View {
-        Text(text).font(Theme.mono(9, weight: .bold)).foregroundStyle(manual ? LensRing.engraving : Theme.label)
+        Text(text)
+            .font(Theme.mono(9, weight: .bold))
             .monospacedDigit()
+            .foregroundStyle(Self.glow.opacity(manual ? 1 : 0.7))
+            .shadow(color: Self.glow.opacity(manual ? 0.7 : 0.35), radius: 3)
     }
 
     private var data: CameraData { rig.cameraData }

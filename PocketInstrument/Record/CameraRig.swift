@@ -43,6 +43,14 @@ final class CameraRig {
             case .sound: "SOUND"
             }
         }
+
+        var symbol: String {
+            switch self {
+            case .video: "video.fill"
+            case .photo: "camera.fill"
+            case .sound: "waveform"
+            }
+        }
     }
 
     enum Access { case unknown, granted, denied }
